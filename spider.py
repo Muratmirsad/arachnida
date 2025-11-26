@@ -2,16 +2,23 @@ import os
 import argparse
 import requests
 from bs4 import BeautifulSoup
+from collections import deque
 from urllib.parse import urljoin, urlparse
 
 visited_urls = set()
+
+# Standart bir tarayıcı gibi görünmek için User-Agent başlığı ekleyelim.
+# Bu, bazı sitelerin bot engellemelerini (403 Forbidden) aşmaya yardımcı olur.
+HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+}
 
 def download_image(img_url, save_path):
     """Downloads an image from a given URL to the specified path."""
     try:
         # wikipedia gibi bazı sitelerde bot korumasından dolayı
         # 403 yanıtını alıyorum
-        response = requests.get(img_url, stream=True, timeout=10)
+        response = requests.get(img_url, stream=True, timeout=10, headers=HEADERS)
         response.raise_for_status()  #! check for error codes <--- test this before evo
 
         filename = os.path.basename(urlparse(img_url).path)
@@ -35,12 +42,12 @@ def crawl_website(url, max_depth, save_path, recursive):
     """
     image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp']
     
-    queue = [(url, 0)]
+    queue = deque([(url, 0)])
     
     base_netloc = urlparse(url).netloc
 
     while queue:
-        current_url, depth = queue.pop(0)
+        current_url, depth = queue.popleft()
 
         if depth > max_depth or current_url in visited_urls:
             continue
@@ -49,7 +56,7 @@ def crawl_website(url, max_depth, save_path, recursive):
         print(f"\n🔎 Crawling (Depth: {depth}): {current_url}")
 
         try:
-            response = requests.get(current_url, timeout=10)
+            response = requests.get(current_url, timeout=10, headers=HEADERS)
             response.raise_for_status()
             soup = BeautifulSoup(response.text, 'html.parser')
 
