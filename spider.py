@@ -4,6 +4,7 @@ import requests
 from bs4 import BeautifulSoup
 from collections import deque
 from urllib.parse import urljoin, urlparse
+import time
 
 visited_urls = set()
 
@@ -15,6 +16,11 @@ HEADERS = {
 
 def download_image(img_url, save_path):
     """Downloads an image from a given URL to the specified path."""
+
+    time.sleep(5) #? bazı sitelerde rate per sec limitine takılıyorum
+    # ilk deneme -> 1.5
+    # ikinci deneme -> 5
+    
     try:
         # wikipedia gibi bazı sitelerde bot korumasından dolayı
         # 403 yanıtını alıyorum
@@ -28,6 +34,8 @@ def download_image(img_url, save_path):
             for chunk in response.iter_content(8192):
                 f.write(chunk)
         print(f"Downloaded: {img_url}")
+
+
 
     except requests.exceptions.RequestException as e:
         print(f"Error (Download): {img_url} - {e}")

@@ -3,10 +3,9 @@ import argparse
 from PIL import Image, UnidentifiedImageError
 from PIL.ExifTags import TAGS
 
-def analyze_image(filepath):
-    """Analyzes a single image file and prints its metadata."""
+def analyze_image(filepath, remove_metadata=False):
+    """Analyzes a single image file, prints its metadata, and optionally removes it."""
     if not os.path.exists(filepath):
-        # This check is now handled in main, but kept for safety if called directly.
         print(f"Warning: File not found at '{filepath}'.")
         return
 
@@ -28,7 +27,7 @@ def analyze_image(filepath):
     exif_data = image.getexif()
 
     if not exif_data:
-        print(" No EXIF data found in this file.")
+        print("  No EXIF data found in this file.")
     else:
         print("  --- EXIF Data ---")
         for tag_id, value in exif_data.items():
@@ -42,12 +41,27 @@ def analyze_image(filepath):
 
             print(f"    {tag_name}: {value}")
 
+    # --- Metadataları Silme İşlemi ---
+    if remove_metadata:
+        try:
+            # Format bazlı özel kayıt ayarları (JPEG'lerde kalite kaybını önlemek için)
+            save_kwargs = {}
+            if image.format in ['JPEG', 'JPG']:
+                save_kwargs['quality'] = 'keep'
+            
+            # EXIF verisini boş byte dizisi ile değiştirerek üzerine kaydediyoruz
+            image.save(filepath, exif=b"", **save_kwargs)
+            print(f"  [BAŞARILI] Metadatalar '{os.path.basename(filepath)}' dosyasından silindi.")
+        except Exception as e:
+            print(f"  [HATA] Metadatalar silinirken bir sorun oluştu: {e}")
 
 def main():
     """Main function, gets file/dir paths and runs the analyzer."""
-    parser = argparse.ArgumentParser(description="Parses and displays metadata for image files. Can also scan directories.")
+    parser = argparse.ArgumentParser(description="Parses and displays metadata for image files. Can also scan directories and remove metadata.")
     parser.add_argument("paths", nargs='+', help="One or more image files or directories to analyze.")
     parser.add_argument("-d", "--directory", action="store_true", help="Enable directory scanning. If specified, paths that are directories will be scanned for images.")
+    # Yeni eklenen flag
+    parser.add_argument("-r", "--remove", action="store_true", help="Remove (strip) metadata from the processed images and overwrite them.")
     args = parser.parse_args()
 
     image_extensions = ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff')
@@ -56,16 +70,15 @@ def main():
         if os.path.isdir(path):
             if args.directory:
                 print(f"\n>>> Scanning directory: {path}")
-                # Recursively walk through the directory
                 for root, _, files in os.walk(path):
                     for filename in files:
                         if filename.lower().endswith(image_extensions):
                             filepath = os.path.join(root, filename)
-                            analyze_image(filepath)
+                            analyze_image(filepath, args.remove)
             else:
                 print(f"Info: '{path}' is a directory. Skipping. Use the -d flag to scan directories.")
         elif os.path.isfile(path):
-            analyze_image(path)
+            analyze_image(path, args.remove)
         else:
             print(f"Error: Path not found or is not a valid file/directory: '{path}'")
 
