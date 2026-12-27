@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 import argparse
 import requests
@@ -6,8 +7,9 @@ from collections import deque
 from urllib.parse import urljoin, urlparse
 
 visited_urls = set()
+downloaded_urls = set()
 
-# 403 hatası almamak için user agent 
+# 403 hatası aliyorum, bazı sitelerin bot korumasından dolayı
 HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
 }
@@ -19,6 +21,9 @@ def get_extension(url):
 
 def download_image(img_url, save_path):
     """Görseli indirir ve belirtilen yola kaydeder."""
+    if img_url in downloaded_urls:
+        return
+    downloaded_urls.add(img_url)
     try:
         response = requests.get(img_url, stream=True, timeout=10, headers=HEADERS)
         response.raise_for_status()
@@ -28,6 +33,11 @@ def download_image(img_url, save_path):
             return
             
         full_path = os.path.join(save_path, filename)
+        base, ext = os.path.splitext(filename)
+        counter = 1
+        while os.path.exists(full_path):
+            full_path = os.path.join(save_path, f"{base}_{counter}{ext}")
+            counter += 1
 
         with open(full_path, 'wb') as f:
             for chunk in response.iter_content(8192):
@@ -43,6 +53,7 @@ def crawl_website(url, max_depth, save_path, recursive):
     """Web sitesini tarar ve görselleri indirir."""
     image_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.bmp'}
     queue = deque([(url, 0)])
+    seen_urls = {url}
     base_netloc = urlparse(url).netloc
 
     while queue:
@@ -52,11 +63,21 @@ def crawl_website(url, max_depth, save_path, recursive):
             continue
 
         visited_urls.add(current_url)
+
+        if get_extension(current_url) in image_extensions:
+            download_image(current_url, save_path)
+            continue
+
         print(f"\n🔎 Crawling (Depth: {depth}): {current_url}")
 
         try:
             response = requests.get(current_url, timeout=10, headers=HEADERS)
             response.raise_for_status()
+
+            content_type = response.headers.get('Content-Type', '').lower()
+            if 'text/html' not in content_type and 'application/xhtml' not in content_type:
+                continue
+
             soup = BeautifulSoup(response.text, 'html.parser')
 
             for img_tag in soup.find_all('img'):
@@ -70,13 +91,21 @@ def crawl_website(url, max_depth, save_path, recursive):
                 if ext in image_extensions:
                     download_image(img_url, save_path)
             
-            if recursive and depth < max_depth:
-                for a_tag in soup.find_all('a', href=True):
-                    link_url = urljoin(current_url, a_tag['href'])
-                    link_url = link_url.split('#')[0] # Sayfa içi anchor tag'leri yoksay
-                    
-                    if urlparse(link_url).netloc == base_netloc and link_url not in visited_urls:
-                        queue.append((link_url, depth + 1))
+            for a_tag in soup.find_all('a', href=True):
+                link_url = urljoin(current_url, a_tag['href'])
+                link_url = link_url.split('#')[0] # Sayfa içi anchor tag'leri yoksay
+                
+                parsed_link = urlparse(link_url)
+                if parsed_link.scheme not in ('http', 'https'):
+                    continue
+
+                if get_extension(link_url) in image_extensions:
+                    download_image(link_url, save_path)
+                    continue
+
+                if recursive and depth < max_depth and parsed_link.netloc == base_netloc and link_url not in seen_urls:
+                    seen_urls.add(link_url)
+                    queue.append((link_url, depth + 1))
 
         except requests.exceptions.RequestException as e:
             print(f"Error (Crawl): {current_url} - {e}")
@@ -88,14 +117,21 @@ def main():
     parser.add_argument("-r", "--recursive", action="store_true", help="Recursively downloads images.")
     # deneme
     # parser.add_argument("--recursive", action="store_true", help="Recursively downloads images.")
-    parser.add_argument("-l", "--level", type=int, nargs='?', const=5, default=5, help="Maximum depth level for recursive download (default: 5).")
+    parser.add_argument("-l", "--level", type=int, default=None, help="Maximum depth level for recursive download (default: 5).")
     parser.add_argument("-p", "--path", default="./data/", help="Path to save the downloaded files (default: ./data/).")
     parser.add_argument("url", help="The URL of the website to start from.")
     args = parser.parse_args()
 
+    if args.level is not None and not args.recursive:
+        parser.error("Option -l/--level requires -r/--recursive.")
+    if args.level is not None and args.level < 0:
+        parser.error("Option -l/--level must be a non-negative integer.")
+    if urlparse(args.url).scheme not in ('http', 'https') or not urlparse(args.url).netloc:
+        parser.error("Invalid URL. Please provide a valid http:// or https:// URL.")
+
     os.makedirs(args.path, exist_ok=True)
     
-    max_depth = args.level if args.recursive else 0
+    max_depth = (args.level if args.level is not None else 5) if args.recursive else 0
 
     crawl_website(args.url, max_depth, args.path, args.recursive)
     print("\n✨ Crawl finished.")
